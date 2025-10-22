@@ -1,0 +1,590 @@
+---
+title: "AssignmentFix"
+output: html_document
+date: "2024-05-13"
+---
+
+Kelompok 3:
+- Abbabiluna Fiana / 2702244113
+- Farren Angelica Dinzani / 2702243546
+- Lea Audrey Felicia Sukamto / 2702261914
+- Sammer Violeta Liu / 2702244611
+
+Data ini kami ambil dari situs Kaggle dengan link:
+https://www.kaggle.com/datasets/abhinavshaw09/data-science-job-salaries-2024/data 
+
+Data set yang digunakan merupakan data set berisi data gaji pekerja di bidang Data Science tahun 2020-2024 yang bersumber dari data internal milik ai-jobs.net. Data set ini diunggah ke situs kaggle dalam format CSV(Comma-Separated Values).Berikut adalah variabel yang ada di data set ini beserta penjelasannya:
+
+a. work_year : tahun gaji diterima atau dibayarkan
+b. experience_level : tingkat pengalaman dalam pekerjaan tersebut di tahun tersebut dengan kategori EN untuk entry level, MI untuk junior mid-level, SE untuk intermediate senior level, EX untuk expert executive level, serta director level.
+c. employment_type : tipe pekerjaan termasuk PT untuk part time, FT untuk full time, CT untuk kontrak, dan FL untuk freelance.
+d. job_title : posisi yang diisi selama tahun tersebut.
+e. salary : total gaji yang didapatkan.
+f. salary_currency : mata uang yang digunakan untuk membayar gaji.
+g. salary_in_usd : total gaji setelah dikonversikan ke mata uang USD.
+h. employee_residence : negara pekerja selama tahun tersebut.
+i. remote_rasio : rasio pekerjaan yang dilakukan secara remote dengan 0 untuk pekerjaan non-remote(kurang dari 20%), 50 untuk setengah remote, dan 100 untuk fully-remote(lebih dari 80%).
+j. company_location : negara perusahaan yang memperkerjakan.
+k. company_size : ukuran perusahaan berdasarkan jumlah rata-rata pekerja di tahun tersebut dengan S untuk small company dengan kurang dari 50 pekerja, M untuk medium company dengan 50-250 pekerja dan L untuk large company dengan lebih dari 250 pekerja.
+
+## MEMANGGIL LIBRARY YANG AKAN DIGUNAKAN
+```{r}
+# install.packages(data.table)
+library("ggplot2") #membuat plot, seperti box plot, scatter plot, line plot, dll.
+library(GGally) #memperluas fungsi library ggplot2
+library("tidyr") #membersihkan dan merapihkan data
+library("dplyr") #memanipulasi data
+library(data.table) #memanipulasi data 
+library(corrplot) #mencari korelasi antarvariabel dengan membuat correlation plot
+```
+
+```{r}
+source("C:/KULIAH/SEMESTER 2/bisa pls/explorationFunction.R")
+#memanggil custom function dari file explorationFunction.R
+```
+
+
+
+## MEMBACA DATASET DAN MEMBUAT DATAFRAME DARI DATASET
+```{r}
+dt <-read.csv("C:/KULIAH/SEMESTER 2/bisa pls/salaries.csv")
+dt
+```
+Menampilkan keseluruhan data frame. 
+
+
+```{r}
+head(dt)
+```
+Menampilkan beberapa baris pertama dari dataset.
+
+
+
+## 1. Assess the general characteristics of the dataset
+- Summary about the data frame's structure
+```{r}
+str(dt)
+```
+1. Baris pertama menunjukkan bahwa 'dt' merupakan data frame, serta mempunyai 13972 baris dan 11 variabel. 
+2. Baris ke2, ke-6, ke-8, dan ke 10 menunjukkan bahwa variabel 'work_year', 'salary', 'salary_in_usd', dan 'remote_ratio' merupakan variabel integer.
+3. Sisanya menunjukkan bahwa variabel yang tersisa merupakan variabel bertipe character
+
+
+- Statistical summary within each variable
+```{r}
+summary(dt)
+```
+Menunjukkan summary data pada setiap variabel. Nilai minimum, kuartil pertama, median, mean, kuartil 3, dan maksimum untuk variabel integer sedangkan untuk variabel character hanya ditampilkan length, class, dan modenya. 
+
+
+```{r}
+BasicSummary(dt)
+```
+Menunjukkan summary data setiap variabel dalam bentuk data frame.
+1.type : tipe data setiap variabel.
+2. levels : tingkat keunikan. 
+3. topLevel : modus.
+4. topCount :frukuensi/jumlah data dengan nilai modus yang muncul.
+5. topFrac : fraksi dari jumlah nilai frekuensi nilai modus. 
+6. missFreq : jumlah nilai yang hilang.
+7. missFrac : fraksi dari jumlah nilai yang hilang.
+
+
+
+## DATA CLEANING AND PREPROCESSING
+-mencari data yang terduplikasi 
+```{r}
+dup <- sum(duplicated(dt)) #menampilkan jumlah data yag berduplikasi
+cat("Jumlah baris yang berduplikasi = ", dup)
+
+duplikat <- dt[duplicated(dt),] #menampilkan data data yang berduplikasi
+duplikat
+```
+Terdapat 5378 baris yang berduplikasi.Namun, baris-baris yang berduplikasi dapat diabaikan dalam konteks dataset ini karena survey yang dilakukan tidak harus bersifat "unik".
+
+
+```{r}
+FindOutliers(dt$salary)
+```
+Dalam variabel salary,
+Metode ThreeSigma mendeteksi 57 outliers,
+Metode Hampel mendeteksi 245 outliers, dan
+Metode Boxplot Rule mendeteksi 1301 outliers.
+
+
+```{r}
+FindOutliers(dt$salary_in_usd)
+```
+```{r}
+FindOutliers(dt$remote_ratio)
+```
+Secara umum, tidak ada outliers dalam variabel "remote_ratio" karena remote ratio berupa persentase.
+
+
+```{r}
+FindOutliers(dt$work_year)
+```
+
+
+-membuat boxplot untuk memvisualisasikan outliers.
+```{r}
+ggplot(dt, aes(x = experience_level, y = salary_in_usd))+
+  geom_boxplot(fill = "blue", outlier.color = "lightblue")+
+  labs(x = "Experience Level", y = "Salary in USD", title = "Boxplot of Salary in USD by Experience Level")
+```
+Visualisasi outliers dalam data "Salary in USD" dengan pengelompokkan berdasarkan "Experience Level" sebelum dilakukan handling outliers. Titik-titik berwarna biru muda merupakan outliers. 
+
+
+```{r}
+remove_outliers <- function(dt, threshold = 1.5) {
+  # Hitung nilai kuartil pertama (Q1) dan kuartil ketiga (Q3)
+  Q1 <- quantile(dt, 0.25)
+  Q3 <- quantile(dt, 0.75)
+  
+  # Hitung IQR (Interquartile Range)
+  IQR <- Q3 - Q1
+  
+  # Hitung batas bawah dan atas
+  lower_bound <- Q1 - threshold * IQR
+  upper_bound <- Q3 + threshold * IQR
+  
+  # Hapus outlier dengan mengganti nilai dengan NA
+  dt[dt < lower_bound | dt > upper_bound] <- NA
+  
+  return(dt)
+}
+
+# Remove outliers from 'salary_in_usd' column of data frame 'dt'
+dt$salary_in_usd_cleaned <- remove_outliers(dt$salary_in_usd)
+
+# Plot boxplot using ggplot
+ggplot(dt, aes(x = experience_level, y = salary_in_usd_cleaned)) +
+  geom_boxplot(fill = "blue", outlier.color = "lightblue") +
+  labs(x = "Experience Level", y = "Salary in USD", title = "Boxplot of Salary in USD by Experience Level")
+
+
+```
+Terdapat 253 baris outlier yang dihapus. Namun, terlihat dalam boxplot masih banyak outlier yang tersisa. Hal ini mengindikasikan bahwa distribusinya tidak normal.
+
+
+
+### 2 Examining descriptive statistics for each variable
+##a. menggunakan sapply dan summary untuk melihat descriptive statisrics
+## dan diubah ke dalam bentuk matrix 
+```{r}
+dt_clean <- na.omit(dt)
+summary_matrix <- sapply(dt_clean, summary)
+summary_matrix <- do.call(rbind, summary_matrix)
+str(summary_matrix)
+
+
+```
+
+
+##3. Examine exploratory visualizations
+```{r}
+#Histogram of salary in USD
+ggplot(dt, aes(x = salary_in_usd_cleaned)) +
+  geom_histogram(binwidth = 1000, fill = "skyblue", color = "black") +
+  labs(title = "Distribution of Salary in USD", x = "Salary in USD", y = "Frequency") +
+  xlim(0, 300000)
+```
+Menampilkan frekuensi besar salary in USD.
+
+```{r}
+salary_counts <- dt %>%
+  count(salary_in_usd_cleaned) %>%
+  arrange(desc(n))
+
+# Menghitung ambang batas untuk 50% unique values teratas
+top_50_percent_count <- ceiling(nrow(salary_counts) * 0.05)
+
+# Memilih 50% unique values teratas berdasarkan frekuensi
+top_salary_values <- salary_counts %>%
+  top_n(top_50_percent_count, n) %>%
+  pull(salary_in_usd_cleaned)
+
+# Memfilter data asli untuk hanya menyertakan nilai salary yang terpilih
+dt_top <- dt %>%
+  filter(salary_in_usd_cleaned %in% top_salary_values)
+
+# Membuat plot dengan data yang telah difilter
+ggplot(dt_top, aes(x = salary_in_usd_cleaned)) +
+  geom_histogram(binwidth = 5000, fill = "skyblue", color = "black") +
+  labs(title = "Distribution of Salary in USD (Top 5% by Frequency)", x = "Salary in USD", y = "Frequency")
+
+```
+Menampilkan hanya 5% dari salary_in_Usd dengan frekuensi terbanyak.
+
+
+```{r}
+#Scatterplot of salary in USD against remote ratio
+ggplot(dt, aes(x = remote_ratio, y = salary_in_usd)) +
+  geom_point(color = "skyblue") +
+  geom_smooth(method = "lm", se = FALSE, color = "darkgrey") +
+  labs(title = "Salary in USD vs. Remote Ratio", x = "Remote Ratio", y = "Salary in USD")
+```
+Garis linear regression terbilang mendatar sehingga dapat dikatakan hampir tidak ada korelasi antara remote_ratio dengan salary in USD atau korelasinya sangat lemah.
+
+
+```{r}
+ggplot(data=dt, mapping=aes(x=work_year ,y=salary_in_usd)) +
+  geom_point(pch=21,color="steelblue",fill="darkgray",size=2) +
+  labs(x="Company Size",y=" Salary in USD", title = "Salary in USD vs Company Size") +
+  geom_smooth(method="lm")
+```
+Kemiringan garis linear regression sangat kecil sehingga dapat dikatakan korelasi antara salary in USD dengan company size sangat lemah. Namun, terlihat bahwa garis masih naik sehingga walaupun kecil dapat dibilang bahwa seiring bertambahnya tahun, salary in USD semakin besar. 
+
+
+```{r}
+#Barplot of count of job titles
+ggplot(dt, aes(x = job_title)) +
+  geom_bar(fill = "skyblue", color = "black") +
+  theme(axis.text.x = element_text(angle = 0, hjust = 1)) +
+  labs(title = "Count of Job Titles", x = "Job Title", y = "Count")
+```
+Dikarenakan terlalu banyak unique values, sumbu x atau job_title jadi tidak terlihat. Untuk itu perlu dilakukan filter seperti di bawah ini.
+
+
+```{r}
+job_title_counts <- dt %>%
+  count(job_title) %>%
+  arrange(desc(n))
+
+top_10_percent_count <- ceiling(nrow(job_title_counts) * 0.10)
+
+top_job_titles <- job_title_counts %>%
+  top_n(top_10_percent_count, n) %>%
+  pull(job_title)
+
+dt_top <- dt %>%
+  filter(job_title %in% top_job_titles)
+
+ggplot(dt_top, aes(x = job_title)) +
+  geom_bar(fill = "skyblue", color = "black") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Count of Job Titles (Top 10% by Frequency)", x = "Job Title", y = "Count")
+```
+Menampilkan hanya 10% job_title dengan frekuensi terbanyak. Dapat dilihat bahwa data engineer, data scientist, data analyst adalah 3 job_title dengan frekuensi terbanyak secara berurutan.
+
+```{r}
+unique(dt$job_title)
+```
+
+
+```{r}
+#Boxplot of salary in USD by company size
+ggplot(dt, aes(x = company_size, y = salary_in_usd_cleaned)) +
+  geom_boxplot(fill = "skyblue", color = "black") +
+  labs(title = "Salary Distribution by Company Size", x = "Company Size", y = "Salary")
+```
+
+
+
+##4. Check data Anomalies
+## menggunakan culSums(is.na) untuk mengecek missing value
+## menggunakan boxplot untuk mengecek outlier atau nilai unusual di column
+```{r}
+colSums(is.na(dt))
+boxplot(dt$salary_in_usd)
+```
+Banyak outlier dalam data salary_in_usd. Artinya data tidak terdistribusi dengan normal.
+
+
+##5. Look at the relations betweeen key variables
+## visualisasi hubungan antar variabel menggunakan boxplot
+## memeriksa hubungan linier antara variabel 
+
+```{r}
+colnames(dt)
+```
+Menampilkan semua nama kolom yang ada dalam dataset.
+
+
+```{r}
+# Visualizing relations between experience_level and salary_in_usd with scatter plot
+ggplot(dt, aes(x = experience_level, y = salary_in_usd)) +
+  geom_point(color = "pink", size = 3) +              
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(
+    title = "Relations between Experience Level and Salary",
+    x = "Experience Level",                                 
+    y = "Salary (in USD)"                                            
+  ) +
+  theme_minimal() +                                          
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 14),       
+    axis.title = element_text(size = 12),               
+    axis.text = element_text(size = 10)                   
+  ) 
+```
+
+# Relation between Experience Level and Salary : 
+Garis yang dihasilkan oleh geom_smooth diagram antara experience level dan salary tidak ada, artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah. Sehingga no corelation/ corelation bersifat lemah.
+
+```{r}
+# Visualizing relations between employment_type and salary_in_usd with box plot
+ggplot(dt, aes(x = employment_type, y = salary_in_usd)) +
+  geom_boxplot(fill = "pink", color = "black") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Relations between Employment Type and Salary", x = "Employment Type", y = "Salary (in USD)") 
+```
+# Relation between Employment Type and Salary :
+Garis yang dihasilkan oleh geom_smooth diagram antara employment type dan salary tidak ada, artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah. Sehingga no corelation/ corelation bersifat lemah.
+
+```{r}
+# Visualizing relations between job_title and salary_in_usd with scatter plot
+unique(dt$job_title) # finding out the unique values of job_title to group it based on the industry
+```
+
+```{r}
+# Making the groups
+categorizing <- function(job_title) {
+  if (grepl("Data|Analytics|Machine Learning|Artificial Intelligence|AI|Deep Learning|Big Data|NLP|ML", job_title, ignore.case = TRUE)) {
+    return("Technology")
+  } else if (grepl("Business Intelligence|BI", job_title, ignore.case = TRUE)) {
+    return("Business")
+  } else if (grepl("Engineer|Developer|Architect", job_title, ignore.case = TRUE)) {
+    return("Engineering")
+  } else if (grepl("Scientist|Researcher", job_title, ignore.case = TRUE)) {
+    return("Science")
+  } else if (grepl("Analyst", job_title, ignore.case = TRUE)) {
+    return("Analysis")
+  } else if (grepl("Manager|Lead", job_title, ignore.case = TRUE)) {
+    return("Management")
+  } else {
+    return("Other")
+  }
+}
+```
+
+
+```{r}
+# Mapping
+dt$industry <- sapply(dt$job_title, categorizing)
+
+ggplot(dt, aes(x = industry, y = salary_in_usd)) +
+  geom_point(color = "pink", position = position_jitter(width = 0.2)) +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "Relations between Job Title (Grouped based on industries) and Salary", x = "Industry", y = "Salary (in USD)") +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+# Relation between Job title (based on industries) and Salary : 
+Garis yang dihasilkan oleh geom_smooth diagram antara job title (based on industries) dan salary tidak ada, artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah. Sehingga no corelation/ corelation lemah.
+
+```{r}
+# Visualizing relations between company_size and salary_in_usd with scatter plot
+ggplot(dt, aes(x = company_size, y = salary_in_usd)) +
+  geom_point(color = "pink") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "Relations between Company Size and Salary", x = "Company Size", y = "Salary (in USD)")
+```
+# Relation between Company Size and Salary : 
+Garis yang dihasilkan oleh geom_smooth diagram antara company size dan salary tidak ada , artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah, sehingga bersifat No corelation antara company size dengan salary yang diterima oleh karyawan. Dapat dilihat bahwa rata-rata gaji dari company size M lebih tinggi dibandingkan dengan company size L. Sehinga tidak ada korelasi antara company size dengan salary
+
+```{r}
+# Visualizing relations between remote_ratio and salary_in_usd with scatter plot
+ggplot(dt, aes(x = remote_ratio, y = salary_in_usd)) +
+  geom_point(color = "pink") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "Relations between Remote Ratio and Salary", x = "Remote Ratio", y = "Salary (in USD)")
+```
+# Relation between Remote Ratio and Salary : 
+Garis yang dihasilkan oleh geom_smooth diagram antara remote ratio dan salary hampir lurus , artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah. Sehingga no corelatio/ corelation lemah.
+
+```{r}
+# Visualizing the relations between company_location and salary_in_usd with box plot
+unique(dt$company_location) # finding out the unique values of company_location to group it based on continents
+```
+
+
+```{r}
+# Making the group
+categorize_location <- function(location) {
+  continents <- list(
+    Africa = c("ZA", "NG", "KE", "TN", "GH", "UG", "KE", "MU", "TN", "GH", "TN", "CF", "DZ", "TN", "GH", "UG"),
+    Asia = c("AE", "UA", "PH", "TR", "OM", "IN", "PK", "VN", "PK", "AM", "KR", "QA", "RU", "TH", "KR", "SA", "UZ", "HK", "IL", "SG", "KW", "IR", "AS", "CN", "CR", "PR", "BO", "ID", "MY", "HN", "IQ", "JE"),
+    Europe = c("LT", "GB", "NL", "AT", "DE", "ES", "FI", "CH", "FR", "PT", "BA", "LV", "IT", "IE", "EE", "MT", "HR", "RO", "HU", "PL", "CZ", "SI", "GR", "AM", "RU", "TN", "BE", "AD", "MD", "NO", "GE", "DK", "JE", "RS", "LU"),
+    North_America = c("US", "CA", "MX", "PR", "DO", "CR"),
+    Oceania = c("AU", "NZ", "FJ"),
+    South_America = c("BR", "AR", "CL", "EC", "PE")
+  )
+  
+  for (continent in names(continents)) {
+    if (location %in% continents[[continent]]) {
+      return(continent)
+    }
+  }
+  return("Others")
+}
+
+# Membuat kolom baru 'continentss' berdasarkan lokasi perusahaan
+data$continentss <- sapply(data$company_location, categorize_location)
+# Konversi continentss menjadi faktor
+data$continentss <- factor(data$continentss)
+
+# Visualisasi relation between company location dan salary 
+ggplot(data, aes(x = continentss, y = salary_in_usd, fill = continentss)) +
+  geom_boxplot() +
+  geom_smooth(method = "lm", se = FALSE, color = "red", position = position_dodge(width = 0.75), aes(group = 1)) +
+  labs(title = "Relations between Company Location (Grouped by Continents) and Salary", x = "Continent", y = "Salary (in USD)") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+# Relation between company location dan salary 
+Garis yang dihasilkan oleh geom_smooth diagram antara company location dan salary adalah semakin naik ke atas , artinya hubungan antara company location dan salary sangat kuat.
+
+```{r}
+# Making the group
+categorize <- function(country) {
+  continents <- list(
+    Africa = c("ZA", "NG", "KE", "TN", "GH", "UG", "KE", "MU", "TN", "GH", "TN", "CF", "DZ", "TN", "GH", "UG"),
+    Asia = c("AE", "UA", "PH", "TR", "OM", "IN", "PK", "VN", "PK", "AM", "KR", "QA", "RU", "TH", "KR", "SA", "UZ", "HK", "IL", "SG", "KW", "IR", "AS", "CN", "CR", "PR", "BO", "ID", "MY", "HN", "IQ", "JE"),
+    Europe = c("LT", "GB", "NL", "AT", "DE", "ES", "FI", "CH", "FR", "PT", "BA", "LV", "IT", "IE", "EE", "MT", "HR", "RO", "HU", "PL", "CZ", "SI", "GR", "AM", "RU", "TN", "BE", "AD", "MD", "NO", "GE", "DK", "JE", "RS", "LU"),
+    North_America = c("US", "CA", "MX", "PR", "DO", "CR"),
+    Oceania = c("AU", "NZ", "FJ"),
+    South_America = c("BR", "AR", "CL", "EC", "PE")
+  )
+  
+  for (continent in names(continents)) {
+    if (country %in% continents[[continent]]) {
+      return(continent)
+    }
+  }
+  return("Others")
+}
+```
+
+
+```{r}
+# Mapping
+dt$continent <- sapply(dt$employee_residence, categorize)
+
+ggplot(dt, aes(x = continent, y = salary_in_usd)) +
+  geom_smooth(method = "lm", se = FALSE, color = "red", aes(group = 1)) +
+  labs(title = "Relationship between Employee Residence (Grouped based on continents) and Salary", x = "Continent", y = "Salary (in USD)") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), plot.title = element_text(size = 12))
+
+```
+# Relation between Employee Residence (based on continents) and Salary :
+Garis yang dihasilkan oleh geom_smooth diagram antara employee residence dan salary adalah semakin naik ke atas, artinya korelasi antara employee residence dengan salary adalah strong positive. Dimana employee residence sangat mempengaruhi tingkat gaji yang mereka terima. Karyawan di negara maju cenderung mendapatkan gaji yang lebih tinggi karena standar hidup yang lebih tinggi. Korelasi ini kuat karena perbedaan standar hidup dan ekonomi antar benua menciptakan variasi yang signifikan dalam besaran gaji.
+
+
+```{r}
+# Visualising relationsip between work year and salary 
+ggplot(dt, aes(x = work_year, y = salary_in_usd)) +
+  geom_line(color = "pink") +
+  geom_smooth(method = "lm", se = FALSE, color = "red") + 
+  labs(title = "Relationship between Work Year and Salary", x = "Work Year", y = "Salary (in USD)")
+
+```
+#Relation between Work Year and Salary :
+Garis yang dihasilkan oleh geom_smooth diagram antara work year dan salary hampir lurus , artinya tidak dapat menemukan pola yang signifikan dalam data atau pola tersebut sangat lemah. Sehingga no corelation/ corelation bersifat lemah.
+
+# Corelation antar variabel numerik 
+```{r}
+# Convert non-numeric columns to numeric
+dt_new <- subset(dt, select = -c(experience_level, employment_type,job_title, salary_currency, employee_residence, company_location, company_size, salary_in_usd_cleaned, industry, continent))
+
+dt_numeric <- dt_new
+for (col in names(dt_numeric)) {
+  dt_numeric[[col]] <- as.numeric(as.character(dt_numeric[[col]]))
+}
+
+# Calculate correlation matrix
+cp <- cor(dt_new)
+
+# Plot correlation matrix using corrplot
+library(corrplot)
+corrplot(cp, type = "upper", method = "number")
+
+```
+Menunjukkan korelasi antar variabel. Jenis dan opacity dari warnanya menunjukkan tingkat dan arah korelasi. Biru berarti korelasi positif sedangkan merah berarti korelasi negatif. Semakin besar opacity atau semakin gelap warnanya maka semakin besar korelasi. Sebaliknya, semakin kecil opacity atau semakin transparam maka korelasi semakin kecil. Angka menunjukkan angka korelasi. Semakin mendekati 1 atau -1 maka korelasi semakin besar. 
+
+Semua variabel yang ada berkorelasi lemah karena tidak ada yang mendekati angka 1 maupun -1. Namun, dapat kita lihat bahwa work_year dengan salary, work_year dengan remote_ratio, dan salary_in_usd dengan remote_ratio berkorelasi negatif karena bernilai negatif dan berwarna merah. Di sisi lain, work_year dengan salary_in_usd dan salary dengan salary_in_usd berkorelasi positif karena bernilai positif dan berwarna biru. Tidak ada korelasi antara salary dengan remote_ratio karena dalam cell corrplot kosong.
+
+
+
+- Pembuktian correlation plot dengan melakukan correlation test pada setiap variabel 
+```{r}
+cor.test(dt_new$work_year, dt_new$salary, method = c("pearson"))
+
+cor.test(dt_new$work_year, dt_new$salary_in_usd, method = c("pearson"))
+
+cor.test(dt_new$work_year, dt_new$remote_ratio, method = c("pearson"))
+
+cor.test(dt_new$salary, dt_new$salary_in_usd, method = c("pearson"))
+
+cor.test(dt_new$salary_in_usd, dt_new$remote_ratio, method = c("pearson"))
+
+cor.test(dt_new$salary, dt_new$remote_ratio, method = c("pearson"))
+```
+Hasil yang dihasilkan di correlation test sama dengan yang dihasilkan di correlation plot. Di hasil terakhir dapat dilihat ternyata terdapat korelasi positif sebesar 0.01934038 untuk salary dengan remote_ratio yang tidak terdeteksi di corrplot karena terlalu kecil dan di bawah 0.1 sehingga warnanya sangat transparan.
+
+#Rata-rata salaries in USD berdasarkan company_size
+```{r}
+library(ggplot2)
+
+# Calculate mean salaries in USD based on company size
+usdByCompSize <- dt %>%
+  group_by(company_size) %>%
+  summarize(mean_salary_usd = mean(salary_in_usd, na.rm = TRUE))
+
+# Plot mean salaries in USD based on company size
+ggplot(usdByCompSize, aes(x = reorder(company_size, -mean_salary_usd), y = mean_salary_usd)) + 
+  geom_bar(stat = "identity", fill = "darkblue", color = "gray") +
+  geom_text(aes(label = round(mean_salary_usd, 2)), vjust = -0.5) +
+  labs(x = "Company Size", y = "Mean Salary in USD", title = "Mean Salary in USD by Company Size")
+
+```
+Menurut bar plot, medium sized company memiliki rata-rata gaji tertinggi dalam USD dengan angka mencapai 147211.39 USD sedangkan small sized company memiliki rata-rata gaji terendah dalam USD dengan angka sebesar 85315.89 USD. Large sized company memiliki rata-rata gaji sebesar 136258.54 USD.
+
+
+
+##6. Summarize the results in data dictionary
+
+1. summarize data dictionary using decription
+- work_year: This variable represents the year in which the work was undertaken. In this dataset, all entries are for the year 2024.
+- experience_level: This variable indicates the level of experience of the employee in their respective roles. It may include                             categories such as junior, mid-level, or senior.
+- employment_type: This variable specifies the type of employment, with "FT" indicating full-time employment. Other possibilities could                   include "PT" for part-time or "Contract" for contractual work.
+- job_title: The job title denotes the position held by the employee within the company or organization.
+- salary: This variable represents the salary earned by the employee in their respective roles.
+- salary_currency: Indicates the currency in which the salary is denominated, such as USD (US Dollar) or EUR (Euro).
+- salary_in_usd: This variable provides the equivalent salary amount converted into US dollars (USD). It's useful for standardizing                    salary amounts across different currencies.
+- employee_residence: Specifies the location of the employee's residence, which may or may not be the same as the location of the company.
+- remote_ratio: Represents the percentage of remote work offered for the position. A value of 100 indicates fully remote work, while 0 indicates no remote work.
+- company_location: Denotes the location of the company where the employee works.
+- company_size: This variable categorizes the size of the company, with classifications such as "L" for large, "M" for medium, and potentially "S" for small, among others.
+
+2. summarize data dictionary using code
+```{r}
+variable_names <- c("work_year", "experience_level", "employment_type", "job_title", "salary", 
+                     "salary_currency", "salary_in_usd", "employee_residence", "remote_ratio", 
+                     "company_location", "company_size")
+variable_descriptions <- c("The year in which the work was undertaken.", 
+                           "The level of experience of the employee.", 
+                           "Indicates the type of employment (e.g., full-time).", 
+                           "The title of the position held by the employee.", 
+                           "The salary earned by the employee.", 
+                           "The currency in which the salary is denominated.", 
+                           "The equivalent salary converted to USD.", 
+                           "The residence location of the employee.", 
+                           "The percentage of remote work offered for the position.", 
+                           "The location of the company.", 
+                           "The size category of the company (e.g., large, medium).")
+
+# Create a data frame for the data dictionary
+data_dictionary <- data.frame(Variable = variable_names, Description = variable_descriptions)
+
+# Print the data dictionary
+print(data_dictionary)
+```
+
+# KESIMPULAN 
+Pekerjaan di bidang data dengan gaji tertinggi adalah data engineer, data scientist, dan data analyst. Tahun kerja menentukan gaji walaupun kecil. Seiring berjalannya waktu terdapat kenaikan gaji. Perusahaan medium sized memberikan rata-rata gaji lebih besar daripada large dan small sized company. 
+
+Setelah dilakukan corr-test dan membuat corrplot, tidak ditemukan variabel-variabel yang berkorelasi kuat satu sama lainnya. Hal ini dapat disebabkan oleh banyak faktor, yakni besarnya variasi dalam data, banyak skala yang berbeda, banyak korelasi yang ditutupi oleh variabel lain, ataupun hanya ada hubungan non-liniar antar variabel. 
+
+Berdasarkan hasil penelitian menggunakan metode geom smooth, ditemukan bahwa relasi antar variabel company location dengan salary dan relasi antara variabel employee residence dengan salary, memiliki korelasi yang sangat kuat/ positive. Sedangkan untuk variabel lainnya seperti experience level, employment type, job title, company sized, remote ratio, dan work year tidak memiliki korelasi/ korelasi dengan salary bersifat lemah. 
+
+Kesimpulannya, menurut saya, data yang kami pakai memiliki variasi yang terlalu banyak dan tidak ada variabel yang benar-benar berkorelasi satu sama lain sehingga agak sulit untuk melakukan eksplorasi data tanpa melakukan filtering. 
